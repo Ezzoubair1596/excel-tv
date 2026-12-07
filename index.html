@@ -237,6 +237,21 @@ body {
   animation: arrive-slide 390ms cubic-bezier(.28, .2, .38, 1) both;
 }
 
+.stage.is-vertical .reel.is-arriving .reel-frame {
+  -webkit-animation-name: arrive-slide-vertical;
+  animation-name: arrive-slide-vertical;
+}
+
+@-webkit-keyframes arrive-slide-vertical {
+  from { -webkit-transform: translateY(-12vh); -webkit-transform: translateY(var(--preview-entry-offset, -12vh)); }
+  to { -webkit-transform: translateY(0); }
+}
+
+@keyframes arrive-slide-vertical {
+  from { transform: translateY(-12vh); transform: translateY(var(--preview-entry-offset, -12vh)); }
+  to { transform: translateY(0); }
+}
+
 @-webkit-keyframes arrive-opacity {
   from { opacity: 0; }
   to { opacity: .66; }
@@ -354,6 +369,26 @@ body {
 
 @media (max-width: 620px) {
   .side-icon { width: 38px; height: 38px; margin: -19px 0 0 -19px; }
+}
+
+.stage.is-vertical .side-icon {
+  width: 38px;
+  height: 38px;
+  width: var(--preview-icon-size, 38px);
+  height: var(--preview-icon-size, 38px);
+  margin: 0;
+  top: 22px;
+  top: var(--preview-icon-offset, 22px);
+  -webkit-transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%);
+}
+
+.stage.is-vertical .reel[data-slot="next"] .side-icon {
+  top: auto;
+  bottom: 22px;
+  bottom: var(--preview-icon-offset, 22px);
+  -webkit-transform: translate(-50%, 50%);
+  transform: translate(-50%, 50%);
 }
 
 .video-progress {
@@ -1025,20 +1060,33 @@ function sizeProgress() {
 function resizeStage() {
   var width = stage.clientWidth || window.innerWidth;
   var height = stage.clientHeight || window.innerHeight;
-  var landscape = width >= height;
-  // Use the 1920 × 1080 composition on a TV and adapt it to shorter viewports.
+  var vertical = height > width;
+  // Keep the wide composition on TV and reserve a narrow preview strip at each end on phones.
   var ratio = Math.min(width / 1720, height / 1080);
-  var picture = landscape ? 566 * ratio : Math.min(width * .66, height * .53);
-  var rim = Math.max(3, landscape ? Math.round(9 * ratio) : 5);
+  var rim = Math.max(3, vertical ? 5 : Math.round(9 * ratio));
+  var picture = vertical ? Math.min(width * .9, Math.max(1, height * .8 - rim * 2) * 9 / 16) : 566 * ratio;
+  var frameHeight = picture * 16 / 9 + rim * 2;
+  var side = .83;
+  var peek = vertical ? Math.max(0, Math.min(76, height * .085, (height - frameHeight) / 2 - 10)) : 0;
   layout = {
     width: picture,
     height: picture * 16 / 9,
     rim: rim,
-    radius: Math.max(14, landscape ? 36 * ratio : 24),
-    step: (picture + rim * 2) * (landscape ? 1.01 : .85),
-    side: landscape ? .83 : .77,
-    edge: width / 2 + (picture + rim * 2) / 2 + 8
+    radius: Math.max(14, vertical ? 24 : 36 * ratio),
+    vertical: vertical,
+    step: vertical ? height / 2 + frameHeight * side / 2 - peek : (picture + rim * 2) * 1.01,
+    side: side,
+    edge: vertical ? height / 2 + frameHeight * side / 2 + 8 : width / 2 + (picture + rim * 2) / 2 + 8
   };
+
+  if (vertical) {
+    stage.classList.add('is-vertical');
+    stage.style.setProperty('--preview-icon-offset', Math.max(0, peek / (side * 2) - rim) + 'px');
+    stage.style.setProperty('--preview-icon-size', Math.max(0, Math.min(38, (peek - 10) / side)) + 'px');
+    stage.style.setProperty('--preview-entry-offset', -(peek + 8) / side + 'px');
+  } else {
+    stage.classList.remove('is-vertical');
+  }
   videoScreen.style.width = layout.width + 'px';
   videoScreen.style.height = layout.height + 'px';
   videoScreen.style.borderRadius = Math.max(0, layout.radius - layout.rim) + 'px';
@@ -1067,14 +1115,16 @@ function fitVideo(video) {
 
 function placeCard(card) {
   var role = card.role;
-  var x = 0;
+  var offset = 0;
   var scale = 1;
   if (role === 'previous' || role === 'next' || role === 'leaving') {
     scale = layout.side;
-    x = role === 'next' ? layout.step : -layout.step;
-    if (role === 'leaving') x = -layout.edge;
+    if (role === 'leaving') offset = -layout.edge;
+    else offset = role === 'next' ? layout.step : -layout.step;
+    if (layout.vertical) offset = -offset;
   }
-  var transform = 'translate(-50%, -50%) translateX(' + x + 'px) scale(' + scale + ')';
+  var axis = layout.vertical ? 'Y' : 'X';
+  var transform = 'translate(-50%, -50%) translate' + axis + '(' + offset + 'px) scale(' + scale + ')';
   card.node.style.transform = transform;
   card.node.style.webkitTransform = transform;
 }
