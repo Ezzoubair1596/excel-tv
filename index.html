@@ -20,6 +20,15 @@ html.tv-mode, .tv-mode body, .tv-mode body * {
 }
 [hidden] { display: none !important; }
 
+.tv-mode .reel-nav,
+.tv-mode .playback-toggle,
+.tv-mode .fullscreen-toggle {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+.tv-mode .school-qr { pointer-events: none !important; }
+
 body {
   height: 100%;
   min-height: 100vh;
@@ -585,6 +594,13 @@ body {
   pointer-events: none;
   -webkit-transform: rotate(-5deg);
   transform: rotate(-5deg);
+}
+
+.mobile-mode .latest-video {
+  padding: 2px 6px 3px;
+  border-radius: 10px;
+  font-size: 22px;
+  line-height: 27px;
 }
 
 .latest-video::after {
@@ -1307,16 +1323,9 @@ var setup = document.getElementById('setup');
 var setupMessage = document.getElementById('setup-message');
 var playlistFile = document.getElementById('playlist-file');
 var notice = document.getElementById('notice');
-var tvMode = isTvBrowser(navigator.userAgent, location.search);
+var tvMode = detectTvMode();
 var mobileMode = !tvMode && isHandheldBrowser();
 var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
-if (tvMode) document.documentElement.classList.add('tv-mode');
-if (mobileMode) document.documentElement.classList.add('mobile-mode');
-if (tvMode || mobileMode) {
-  schoolQr.removeAttribute('href');
-  schoolQr.setAttribute('role', 'img');
-  schoolQr.setAttribute('aria-label', 'QR code d’Excel Academy Marrakech');
-}
 var epoch = Date.parse(config.referenceTime);
 var bucket = config.bucketUrl.replace(/\/+$/, '');
 var playlist = [];
@@ -1349,10 +1358,80 @@ var progressSampleAt = 0;
 var progressDisplayTime = 0;
 videoScreen.appendChild(player);
 
-function isTvBrowser(agent, query) {
-  return /(?:^|[?&])tv=1(?:&|$)/.test(query) ||
-    /\b(?:smart[-\s]?tv|hbbtv|(?:android|google|apple|opera|fire)[-\s]?tv|tv safari|tv browser|web0s|netcast|vidaa|vewd|sraf|seraphic|bravia|aquos|viera|roku|mibox|aft[a-z0-9]+)\b/i.test(agent) ||
-    /\bwebos\b.*\b(?:tv|large screen)\b/i.test(agent);
+if (tvMode) {
+  enableTvMode();
+} else if (mobileMode) {
+  document.documentElement.classList.add('mobile-mode');
+  disableQrLink();
+}
+
+function rememberTvMode(enabled) {
+  try {
+    if (enabled) window.localStorage.setItem('excel-tv-display-mode', 'tv');
+    else window.localStorage.removeItem('excel-tv-display-mode');
+  } catch (error) {
+    // The TV URL still works in browsers that block local storage.
+  }
+}
+
+function detectTvMode() {
+  var selection = /(?:^|[?&])tv=([01])(?:&|$)/.exec(location.search);
+  if (selection) {
+    var useTv = selection[1] === '1';
+    rememberTvMode(useTv);
+    if (useTv) return true;
+  } else {
+    try {
+      if (window.localStorage.getItem('excel-tv-display-mode') === 'tv') return true;
+    } catch (error) {
+      // Continue with automatic detection.
+    }
+  }
+
+  var agent = navigator.userAgent || '';
+  var identity = [agent, navigator.appVersion, navigator.vendor, navigator.platform,
+    navigator.userAgentData && navigator.userAgentData.platform].join(' ');
+  var tvBrowser = /\b(?:seraphic|sraf(?:html5|browser)?|hbbtv|ce-html|netrangemmh|nettv|netcast|vewd|tv[-\s]?(?:safari|browser|bro))\b/i;
+  var tvPlatform = /\b(?:smart[-_\s]?tva?|(?:android|google|apple|opera|fire)[-\s]?tv|web0s|vidaa|bravia|aquos|viera|roku|mibox|aft[a-z0-9]+)\b/i;
+  if (tvBrowser.test(identity) || tvPlatform.test(identity) ||
+      /\bwebos\b.*\b(?:tv|large screen)\b/i.test(identity) ||
+      window.oipfObjectFactory || window.webOSSystem || (window.webapis && window.webapis.avplay)) return true;
+
+  if (navigator.maxTouchPoints > 0 || navigator.msMaxTouchPoints > 0 ||
+      (navigator.userAgentData && navigator.userAgentData.mobile) ||
+      /\b(?:mobile|tablet|iphone|ipad|ipod|kindle|kaios)\b/i.test(agent)) return false;
+  if (/\bandroid\b/i.test(agent)) return navigator.maxTouchPoints === 0;
+
+  // Older embedded WebKit/Chromium browsers can send a plain Linux user agent without X11.
+  return /\blinux\b/i.test(agent) && /\b(?:applewebkit|qtwebkit|contentshell)\//i.test(agent) &&
+    !/\b(?:x11|wayland|cros|windows|macintosh)\b/i.test(agent);
+}
+
+function disableQrLink() {
+  schoolQr.removeAttribute('href');
+  schoolQr.setAttribute('role', 'img');
+  schoolQr.setAttribute('aria-label', 'QR code d’Excel Academy Marrakech');
+}
+
+function enableTvMode() {
+  tvMode = true;
+  mobileMode = false;
+  document.documentElement.classList.add('tv-mode');
+  document.documentElement.classList.remove('mobile-mode');
+  [previousButton, nextButton, playbackButton, fullscreenButton].forEach(function (button) {
+    button.hidden = true;
+    button.disabled = true;
+  });
+  disableQrLink();
+
+  // The first remote-specific key can identify a TV after the cards have been created.
+  [previous, current, next, leaving].forEach(function (card) {
+    if (card) card.film.appendChild(makeSideIcon());
+  });
+  if (manuallyPaused) {
+    manuallyPaused = false;
+    play(soundWanted);
+  }
 }
 
 function isHandheldBrowser() {
@@ -1821,7 +1900,7 @@ function clearPlaybackFeedback() {
 }
 
 function togglePlayback() {
-  if (!entered || !current || stage.classList.contains('is-sliding')) return;
+  if (tvMode || !entered || !current || stage.classList.contains('is-sliding')) return;
   var resume = manuallyPaused || player.paused;
   manuallyPaused = !resume;
   if (resume) {
@@ -2113,14 +2192,14 @@ if (!tvMode) {
   fullscreenButton.addEventListener('click', enterWebFullscreen);
   var touchOrigin = null;
   stage.addEventListener('touchstart', function (event) {
-    touchOrigin = event.touches.length === 1 ? event.touches[0] : null;
+    touchOrigin = !tvMode && event.touches.length === 1 ? event.touches[0] : null;
   });
   stage.addEventListener('touchcancel', function () { touchOrigin = null; });
   stage.addEventListener('touchend', function (event) {
     var start = touchOrigin;
     touchOrigin = null;
     var end = event.changedTouches[0];
-    if (!start || !end || event.touches.length || start.identifier !== end.identifier) return;
+    if (tvMode || !start || !end || event.touches.length || start.identifier !== end.identifier) return;
     var dy = end.clientY - start.clientY;
     var dx = end.clientX - start.clientX;
     if (Math.abs(dy) < 42 || Math.abs(dy) < Math.abs(dx) * 1.25) return;
@@ -2172,6 +2251,7 @@ function webFullscreenRequest() {
 }
 
 function syncWebFullscreen() {
+  if (tvMode) return;
   var full = !!fullscreenElement();
   fullscreenButton.hidden = !entered || full || !webFullscreenRequest();
   // A same-page entry lets Back leave fullscreen before leaving the channel on phones.
@@ -2191,7 +2271,7 @@ function syncWebFullscreen() {
 }
 
 function enterWebFullscreen() {
-  if (!entered || fullscreenElement()) return;
+  if (tvMode || !entered || fullscreenElement()) return;
   var request = webFullscreenRequest();
   if (!request) return;
   fullscreenButton.hidden = true;
@@ -2255,6 +2335,12 @@ document.addEventListener('keydown', function (event) {
   if (event.repeat || event.altKey || event.metaKey || event.ctrlKey || !current) return;
   var keyCode = event.keyCode || event.which;
   var key = String(event.key || '').toLowerCase();
+  if (!tvMode && (/^(?:channelup|channeldown|colorf[0-3](?:red|green|yellow|blue))$/.test(key) ||
+      (keyCode >= 403 && keyCode <= 406) || keyCode === 427 || keyCode === 428)) {
+    enableTvMode();
+    rememberTvMode(true);
+    if (entered && !fullscreenElement()) toggleFullscreen();
+  }
   if (!entered) {
     if (intro.hidden || key === 'escape' || (keyCode >= 16 && keyCode <= 18) ||
         key === 'meta' || keyCode === 91 || keyCode === 92) return;
