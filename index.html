@@ -727,7 +727,16 @@ html:not(.tv-mode) .stage.is-open {
   pointer-events: none;
 }
 
-.intro:focus-visible img {
+html:not(.tv-mode) .intro, html:not(.tv-mode) .intro * {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  outline: none;
+}
+html:not(.tv-mode) .intro { touch-action: manipulation; }
+.tv-mode .intro:focus-visible img {
   outline: 2px solid #17659b;
   outline-offset: 20px;
   border-radius: 2px;
@@ -764,10 +773,10 @@ html:not(.tv-mode) .stage.is-open {
   outline: none;
   transition: none;
 }
-.intro:focus-visible .brand-lockup {
-  outline: 2px solid #17659b;
-  outline-offset: 14px;
-  border-radius: 6px;
+.intro:focus-visible .entry-hint {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: #ef9625;
 }
 .intro .brand-lockup .logo-slice { position: absolute; left: 0; top: 0; display: none; }
 .brand-trails { display: none; }
@@ -1523,7 +1532,18 @@ if (tvMode) {
   disableQrLink();
 }
 
+var entryHint;
+var earlyPress = false;
 if (!tvMode) prepareBrandIntro();
+
+function canEnterChannel() {
+  // Use the real caption opacity, including the reduced-motion timeline.
+  return tvMode || (entryHint && parseFloat(window.getComputedStyle(entryHint).opacity) > 0.05);
+}
+
+function rememberIntroPress() {
+  earlyPress = !canEnterChannel();
+}
 
 function prepareBrandIntro() {
   var logo = intro.querySelector('img');
@@ -1560,6 +1580,17 @@ function prepareBrandIntro() {
   hint.className = 'entry-hint';
   hint.textContent = mobileMode ? 'Appuyez pour entrer' : 'Cliquez pour entrer';
   group.appendChild(hint);
+  entryHint = hint;
+  logo.draggable = false;
+  if (window.PointerEvent) {
+    intro.addEventListener('pointerdown', rememberIntroPress);
+  } else {
+    intro.addEventListener('mousedown', rememberIntroPress);
+    intro.addEventListener('touchstart', function (event) {
+      rememberIntroPress();
+      if (earlyPress && event.cancelable) event.preventDefault();
+    }, false);
+  }
 }
 
 function rememberTvMode(enabled) {
@@ -1614,6 +1645,7 @@ function enableTvMode() {
   var brand = intro.querySelector('.brand-lockup');
   if (brand) {
     var logo = brand.querySelector('.logo-original');
+    logo.removeAttribute('draggable');
     logo.removeAttribute('class');
     logo.removeAttribute('width');
     logo.removeAttribute('height');
@@ -2429,8 +2461,9 @@ playlistFile.addEventListener('change', function () {
   playlistFile.value = '';
 });
 
-function enterChannel() {
-  if (entered || !current) return;
+function enterChannel(event) {
+  if (entered || !current || !canEnterChannel()) return;
+  if (!tvMode && event && event.detail && earlyPress) return;
   entered = true;
   intro.blur();
   intro.classList.add('is-leaving');
