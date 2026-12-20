@@ -736,6 +736,22 @@ html:not(.tv-mode) .intro, html:not(.tv-mode) .intro * {
   outline: none;
 }
 html:not(.tv-mode) .intro { touch-action: manipulation; }
+html.mobile-mode, .mobile-mode body, .mobile-mode .channel,
+.mobile-mode #intro, .mobile-mode #intro *, .mobile-mode #school-qr, .mobile-mode #school-qr * {
+  -webkit-tap-highlight-color: rgba(0,0,0,0) !important;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.mobile-mode #intro, .mobile-mode #intro:active, .mobile-mode #intro:focus,
+.mobile-mode #intro *, .mobile-mode #school-qr:focus .qr-face {
+  outline: none !important;
+  box-shadow: none !important;
+  text-decoration: none;
+}
+.mobile-mode #intro { -webkit-appearance: none; appearance: none; }
+.mobile-mode #intro:disabled { opacity: 1; cursor: default; pointer-events: none; }
+.mobile-mode #school-qr { touch-action: pan-x pinch-zoom; }
 .tv-mode .intro:focus-visible img {
   outline: 2px solid #17659b;
   outline-offset: 20px;
@@ -1529,15 +1545,17 @@ if (tvMode) {
   enableTvMode();
 } else if (mobileMode) {
   document.documentElement.classList.add('mobile-mode');
-  disableQrLink();
+  intro.disabled = true;
 }
 
 var entryHint;
+var clearIntroTouches;
 var earlyPress = false;
 if (!tvMode) prepareBrandIntro();
 
 function canEnterChannel() {
-  // Use the real caption opacity, including the reduced-motion timeline.
+  if (mobileMode) return !intro.disabled;
+  // Desktop keeps its existing timing.
   return tvMode || (entryHint && parseFloat(window.getComputedStyle(entryHint).opacity) > 0.05);
 }
 
@@ -1582,6 +1600,10 @@ function prepareBrandIntro() {
   group.appendChild(hint);
   entryHint = hint;
   logo.draggable = false;
+  if (mobileMode) {
+    lockMobileIntro(hint);
+    return;
+  }
   if (window.PointerEvent) {
     intro.addEventListener('pointerdown', rememberIntroPress);
   } else {
@@ -1591,6 +1613,59 @@ function prepareBrandIntro() {
       if (earlyPress && event.cancelable) event.preventDefault();
     }, false);
   }
+}
+
+function lockMobileIntro(hint) {
+  var surface = intro.parentNode;
+  var tap = null;
+
+  // The button stays inert during both the wait and the caption fade.
+  function unlock() {
+    if (tvMode || entered || !intro.disabled) return;
+    if (parseFloat(window.getComputedStyle(hint).opacity) < .999) return;
+    intro.disabled = false;
+    hint.removeEventListener('animationend', checkCaption);
+  }
+  function checkCaption(event) {
+    if (event.animationName === 'entry-caption') unlock();
+  }
+  hint.addEventListener('animationend', checkCaption);
+  // Also cover disabled animations, background tabs and older WebKit.
+  function checkVisible() {
+    unlock();
+    if (intro.disabled && !tvMode && !entered) setTimeout(checkVisible, 100);
+  }
+  setTimeout(checkVisible, 500);
+
+  function onStart(event) {
+    tap = null;
+    if (!mobileMode || entered || intro.hidden) return;
+    if (event.cancelable) event.preventDefault();
+    if (intro.disabled || event.touches.length !== 1) return;
+    var finger = event.touches[0];
+    tap = {id: finger.identifier, x: finger.clientX, y: finger.clientY};
+  }
+  function onEnd(event) {
+    var start = tap;
+    tap = null;
+    if (!mobileMode || entered || intro.hidden) return;
+    if (event.cancelable) event.preventDefault();
+    var end = event.changedTouches[0];
+    if (!start || !end || event.touches.length || start.id !== end.identifier ||
+        Math.abs(start.x - end.clientX) > 14 || Math.abs(start.y - end.clientY) > 14) return;
+    enterChannel();
+  }
+  function onCancel() { tap = null; }
+  // Suppress the native tap highlight and delayed synthetic clicks at the source.
+  surface.addEventListener('touchstart', onStart, true);
+  surface.addEventListener('touchend', onEnd, true);
+  surface.addEventListener('touchcancel', onCancel, true);
+  clearIntroTouches = function () {
+    surface.removeEventListener('touchstart', onStart, true);
+    surface.removeEventListener('touchend', onEnd, true);
+    surface.removeEventListener('touchcancel', onCancel, true);
+    clearIntroTouches = null;
+  };
 }
 
 function rememberTvMode(enabled) {
@@ -1642,6 +1717,8 @@ function disableQrLink() {
 }
 
 function enableTvMode() {
+  if (clearIntroTouches) clearIntroTouches();
+  intro.disabled = false;
   var brand = intro.querySelector('.brand-lockup');
   if (brand) {
     var logo = brand.querySelector('.logo-original');
@@ -1959,7 +2036,7 @@ function resizeStage() {
     stage.classList.add('is-vertical');
     stage.style.setProperty('--preview-icon-offset', Math.max(0, peek / (side * 2) - rim) + 'px');
     stage.style.setProperty('--preview-icon-size', Math.max(0, Math.min(38, (peek - 10) / side)) + 'px');
-    stage.style.setProperty('--preview-entry-offset', -(peek + 8) / side + 'px');
+    stage.style.setProperty('--preview-entry-offset', (tvMode ? -1 : 1) * (peek + 8) / side + 'px');
   } else {
     stage.classList.remove('is-vertical');
   }
@@ -1973,8 +2050,8 @@ function resizeStage() {
     }
     previousButton.style.left = Math.round(width / 2 - navOffsetX) + 'px';
     nextButton.style.left = Math.round(width / 2 + navOffsetX) + 'px';
-    previousButton.style.top = Math.round(height - navTop) + 'px';
-    nextButton.style.top = Math.round(navTop) + 'px';
+    previousButton.style.top = Math.round(navTop) + 'px';
+    nextButton.style.top = Math.round(height - navTop) + 'px';
   }
   videoScreen.style.width = layout.width + 'px';
   videoScreen.style.height = layout.height + 'px';
@@ -2019,7 +2096,7 @@ function placeCard(card) {
 
 function moveCard(card, offset, scale) {
   var x = layout.vertical ? 0 : offset;
-  var y = layout.vertical ? -offset : 0;
+  var y = layout.vertical ? (tvMode ? -offset : offset) : 0;
   var transform = 'translate(-50%, -50%) translate(' + x + 'px, ' + y + 'px) scale(' + scale + ')';
   card.node.style.transform = transform;
   card.node.style.webkitTransform = transform;
@@ -2465,6 +2542,7 @@ function enterChannel(event) {
   if (entered || !current || !canEnterChannel()) return;
   if (!tvMode && event && event.detail && earlyPress) return;
   entered = true;
+  if (clearIntroTouches) clearIntroTouches();
   intro.blur();
   intro.classList.add('is-leaving');
   intro.setAttribute('aria-hidden', 'true');
@@ -2498,11 +2576,13 @@ if (!tvMode) {
   playbackButton.addEventListener('click', togglePlayback);
   fullscreenButton.addEventListener('click', enterWebFullscreen);
   var touchOrigin = null;
-  stage.addEventListener('touchstart', function (event) {
-    touchOrigin = !tvMode && event.touches.length === 1 ? event.touches[0] : null;
+  var swipeSurface = stage.parentNode;
+  swipeSurface.addEventListener('touchstart', function (event) {
+    touchOrigin = entered && !tvMode && event.touches.length === 1 &&
+      (stage.contains(event.target) || schoolQr.contains(event.target)) ? event.touches[0] : null;
   });
-  stage.addEventListener('touchcancel', function () { touchOrigin = null; });
-  stage.addEventListener('touchend', function (event) {
+  swipeSurface.addEventListener('touchcancel', function () { touchOrigin = null; });
+  swipeSurface.addEventListener('touchend', function (event) {
     var start = touchOrigin;
     touchOrigin = null;
     var end = event.changedTouches[0];
@@ -2511,9 +2591,8 @@ if (!tvMode) {
     var dx = end.clientX - start.clientX;
     if (Math.abs(dy) < 42 || Math.abs(dy) < Math.abs(dx) * 1.25) return;
     if (event.cancelable) event.preventDefault();
-    // The portrait layout places the next preview above and the previous one below.
-    var step = dy < 0 ? 1 : -1;
-    navigate(layout.vertical ? -step : step);
+    // Swipe up to bring in the next clip from below.
+    navigate(dy < 0 ? 1 : -1);
   });
 }
 window.addEventListener('resize', resizeStage);
